@@ -61,7 +61,7 @@ const WORK_DAY = 3; // 0 = domenica ... 3 = mercoledì
 
 // ===== Dati =====
 const STORE_KEY = 'note-app-v1';
-const APP_VERSION = 20; // Deve coincidere con CACHE in sw.js.
+const APP_VERSION = 21; // Deve coincidere con CACHE in sw.js.
 let notes = load();
 // Le categorie si possono cambiare dall'app. "updated" dice quale versione è la più recente.
 const CAT_KEY = 'le-mie-cose-categorie';
@@ -1715,6 +1715,64 @@ $('memoToNote').onclick = () => {
   bodyLength = $('fBody').value.length;
   renderBodyPreview();
 };
+
+// ===== Memo: scorri il dito per eliminarlo =====
+// Solo quando non stai scrivendo; uno scorrimento verticale resta uno scorrimento del testo.
+const SWIPE_START = 12;
+const SWIPE_DELETE = 90;
+const memoSwipe = { id: null, x: 0, y: 0, dx: 0, active: false };
+function setMemo(text) {
+  clearTimeout(memoTimer);
+  memoTimer = null;
+  catDoc = { ...catDoc, memo: text, updated: Date.now() };
+  localStorage.setItem(CAT_KEY, JSON.stringify(catDoc));
+  sync.pushCategories(catDoc);
+  renderMemo();
+  $('memoToNote').hidden = !text.trim();
+}
+function deleteMemo() {
+  const old = catDoc.memo || '';
+  $('memo').blur();
+  setMemo('');
+  $('memo').style.transform = $('memo').style.opacity = '';
+  toast('Memo eliminato', 'Annulla', () => setMemo(old));
+}
+$('memo').addEventListener('pointerdown', e => {
+  if (document.activeElement === $('memo') || !$('memo').value.trim()) return;
+  Object.assign(memoSwipe, { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, active: false });
+});
+$('memo').addEventListener('pointermove', e => {
+  if (e.pointerId !== memoSwipe.id) return;
+  const dx = e.clientX - memoSwipe.x;
+  const dy = e.clientY - memoSwipe.y;
+  if (!memoSwipe.active) {
+    if (Math.abs(dy) > SWIPE_START && Math.abs(dy) > Math.abs(dx)) { memoSwipe.id = null; return; }
+    if (Math.abs(dx) < SWIPE_START) return;
+    memoSwipe.active = true;
+    try { $('memo').setPointerCapture(e.pointerId); } catch {} // Il dito resta "agganciato" anche se esce dal memo.
+  }
+  memoSwipe.dx = dx;
+  $('memo').style.transform = `translateX(${dx}px)`;
+  $('memo').style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / 300));
+});
+function endMemoSwipe(e) {
+  if (e.pointerId !== memoSwipe.id) return;
+  memoSwipe.id = null;
+  if (!memoSwipe.active) return;
+  e.preventDefault();
+  const memo = $('memo');
+  memo.style.transition = 'transform .18s, opacity .18s';
+  if (e.type === 'pointerup' && Math.abs(memoSwipe.dx) > SWIPE_DELETE) {
+    memo.style.transform = `translateX(${Math.sign(memoSwipe.dx) * 110}%)`;
+    memo.style.opacity = '0';
+    setTimeout(deleteMemo, 180);
+  } else {
+    memo.style.transform = memo.style.opacity = '';
+  }
+  setTimeout(() => { memo.style.transition = ''; }, 200);
+}
+$('memo').addEventListener('pointerup', endMemoSwipe);
+$('memo').addEventListener('pointercancel', endMemoSwipe);
 
 // ===== Condividi → Jaccodo =====
 // Il service worker riceve quello che condividi da un'altra app e lo lascia qui; tu scegli dove salvarlo.
