@@ -61,7 +61,7 @@ const WORK_DAY = 3; // 0 = domenica ... 3 = mercoledì
 
 // ===== Dati =====
 const STORE_KEY = 'note-app-v1';
-const APP_VERSION = 21; // Deve coincidere con CACHE in sw.js.
+const APP_VERSION = 22; // Deve coincidere con CACHE in sw.js.
 let notes = load();
 // Le categorie si possono cambiare dall'app. "updated" dice quale versione è la più recente.
 const CAT_KEY = 'le-mie-cose-categorie';
@@ -97,6 +97,24 @@ const byId = id => notes.find(n => n.id === id);
 const colOf = n => n.col || 'note'; // Le note create prima delle raccolte non hanno "col".
 const colById = id => COLLECTIONS.find(c => c.id === id);
 const inCol = id => notes.filter(n => colOf(n) === id);
+// Note eliminate: le ricordo finché la sincronizzazione non le ha tolte anche online,
+// così una nota cancellata senza internet non ricompare quando torna la linea.
+const DELETED_KEY = 'jaccodo-eliminate';
+function readDeleted() {
+  try { return JSON.parse(localStorage.getItem(DELETED_KEY)) || {}; }
+  catch { return {}; }
+}
+function rememberDeleted(id) {
+  const deleted = readDeleted();
+  deleted[id] = Date.now();
+  localStorage.setItem(DELETED_KEY, JSON.stringify(deleted));
+}
+function forgetDeleted(ids) {
+  const deleted = readDeleted();
+  if (!ids.some(id => id in deleted)) return;
+  ids.forEach(id => { delete deleted[id]; });
+  localStorage.setItem(DELETED_KEY, JSON.stringify(deleted));
+}
 
 // Ganci per la sincronizzazione (sync.js li sostituisce dopo il login).
 const sync = { push: () => {}, remove: () => {}, pushCategories: () => {} };
@@ -104,12 +122,15 @@ window.noteApp = {
   sync,
   getNotes: () => notes,
   replaceAll(list) { notes = list; save(); render(); queueDueSync(); },
+  getDeleted: readDeleted,
+  clearDeleted: forgetDeleted,
   CAT_DOC,
   getCategories: () => catDoc,
   setCategories(doc) { if (Array.isArray(doc.list)) storeCategories(doc); },
 };
 function changed(note) {
   note.updated = Date.now();
+  forgetDeleted([note.id]); // Ripristinata con Annulla: non va più eliminata online.
   save(); render();
   sync.push(note);
   queueDueSync();
@@ -776,6 +797,7 @@ $('deleteBtn').onclick = () => {
   const removed = byId(editing.id) || editing;
   notes = notes.filter(n => n.id !== removed.id);
   save(); closeSheet(); render();
+  rememberDeleted(removed.id);
   sync.remove(removed.id);
   if (removed.eventId) postScript({ kind: 'evento', eventId: removed.eventId }).catch(() => {});
   toast('Eliminato', 'Annulla', () => { removed.eventId = null; removed.eventSig = ''; notes.push(removed); changed(removed); });
@@ -961,7 +983,7 @@ $('clearDoneBtn').onclick = () => {
   const toClear = inCol('note').filter(x => x.done);
   if (!toClear.length) return toast('Nessuna nota completata');
   if (!confirm(`Eliminare ${toClear.length} note completate?`)) return;
-  toClear.forEach(x => sync.remove(x.id));
+  toClear.forEach(x => { rememberDeleted(x.id); sync.remove(x.id); });
   notes = notes.filter(x => !toClear.includes(x));
   save(); closeSheet(); render();
 };
@@ -1678,6 +1700,7 @@ function dueHint() {
   return null;
 }
 window.addEventListener('online', queueDueSync);
+window.addEventListener('online', () => loadAgenda(true));
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') queueDueSync();
 });

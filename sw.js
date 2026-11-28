@@ -1,7 +1,10 @@
 // Cache dei file dell'app: dopo la prima apertura funziona anche senza internet.
 // Cambia la versione quando modifichi i file (e anche APP_VERSION in app.js), così il telefono scarica l'aggiornamento.
-const CACHE = 'note-v21';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'sync.js', 'firebase-config.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'note-v22';
+// Anche le librerie Firebase (stessa versione di sync.js): senza, offline la sincronizzazione non potrebbe partire.
+const FIREBASE = 'https://www.gstatic.com/firebasejs/10.12.2/';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'sync.js', 'firebase-config.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png',
+  FIREBASE + 'firebase-app.js', FIREBASE + 'firebase-auth.js', FIREBASE + 'firebase-firestore.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));

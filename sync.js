@@ -15,10 +15,15 @@ function setStatus(icon, text) {
   infoEl.textContent = text;
 }
 
-if (firebaseConfig) start().catch(err => {
-  console.error(err);
-  setStatus('⚠️', 'Sincronizzazione non disponibile (sei offline?)');
-});
+// Se l'app si apre senza internet riprovo da sola appena torna la linea.
+function boot() {
+  start().catch(err => {
+    console.error(err);
+    setStatus('⚠️', 'Sincronizzazione non disponibile (sei offline?)');
+    window.addEventListener('online', boot, { once: true });
+  });
+}
+if (firebaseConfig) boot();
 
 async function start() {
   const [{ initializeApp }, auth, fs] = await Promise.all([
@@ -90,6 +95,17 @@ async function start() {
         // Primo collegamento: unisce le note locali con quelle online.
         first = false;
         const lastSync = Number(localStorage.getItem(lastSyncKey) || 0);
+        // Note eliminate qui quando la sincronizzazione non poteva partire: le tolgo anche online,
+        // a meno che altrove siano state modificate dopo.
+        const deleted = app.getDeleted();
+        Object.entries(deleted).forEach(([id, at]) => {
+          const r = remote.get(id);
+          if (r && (r.updated || 0) <= at) {
+            app.sync.remove(id);
+            remote.delete(id);
+          }
+        });
+        app.clearDeleted(Object.keys(deleted));
         app.getNotes().forEach(n => {
           const r = remote.get(n.id);
           // Nota nuova creata qui (o mai caricata): la invio. Se invece è più vecchia
